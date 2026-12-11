@@ -32,6 +32,26 @@ describe("tool wiring", () => {
   });
 });
 
+describe("container limits", () => {
+  const dockerfile = read("container/Dockerfile");
+  const heapMib = Number(dockerfile.match(/-with-rtsopts=-M(\d+)m/)?.[1]);
+
+  it("links a heap cap into the ghc binary and checks it took", () => {
+    expect(heapMib).toBeGreaterThan(0);
+    expect(dockerfile).toContain(`+RTS --info -RTS | grep -q '"-M${heapMib}m"'`);
+  });
+
+  // lite: 256 mib. node + its buffers get ~96 of it
+  it("fits maxRuns capped heaps next to node on a lite instance", () => {
+    expect(read("wrangler.toml")).toContain(`instance_type = "lite"`);
+    expect(LIMITS.maxRuns * heapMib + 96).toBeLessThanOrEqual(256);
+  });
+
+  it("keeps the container off the internet", () => {
+    expect(read("src/index.ts")).toMatch(/\n  enableInternet = false;\n/);
+  });
+});
+
 describe("wrangler config", () => {
   const toml = read("wrangler.toml");
 

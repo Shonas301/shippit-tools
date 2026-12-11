@@ -16,9 +16,12 @@ export interface Limits {
   maxInput: number;
   maxOutput: number;
   timeoutMs: number;
+  // runs at once. each ghc binary caps its own heap, see the Dockerfile
+  maxRuns: number;
 }
 
-export const LIMITS: Limits = { maxInput: 256 * 1024, maxOutput: 1024 * 1024, timeoutMs: 5000 };
+// lite is 256 mib: node + 2 runs at -M64m fits, a third might not
+export const LIMITS: Limits = { maxInput: 256 * 1024, maxOutput: 1024 * 1024, timeoutMs: 5000, maxRuns: 2 };
 
 export interface RunResult {
   code: number | null;
@@ -88,12 +91,13 @@ function readBody(req: IncomingMessage, max: number): Promise<string> {
   });
 }
 
-function json(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers });
   res.end(JSON.stringify(body));
 }
 
 export function createRunnerServer(runners: Record<string, Runner> = RUNNERS, limits: Limits = LIMITS): Server {
+  let active = 0;
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://runner");
     if (req.method === "GET" && url.pathname === "/healthz") return json(res, 200, { ok: true });
@@ -103,7 +107,13 @@ export function createRunnerServer(runners: Record<string, Runner> = RUNNERS, li
     if (req.method !== "POST") return json(res, 405, { error: "post only" });
     const runner = Object.hasOwn(runners, match[1]) ? runners[match[1]] : undefined;
     if (!runner) return json(res, 404, { error: `no tool named ${match[1]}` });
+    // 429, not 503: the containers lib answers 503 itself when no instance is up
+    if (active >= limits.maxRuns) {
+      req.resume();
+      return json(res, 429, { error: "busy" }, { "retry-after": "1" });
+    }
 
+    active++;
     try {
       const input = await readBody(req, limits.maxInput);
       return json(res, 200, await run(runner, input, limits));
@@ -111,6 +121,8 @@ export function createRunnerServer(runners: Record<string, Runner> = RUNNERS, li
       if (e instanceof TooLarge) return json(res, 413, { error: e.message });
       console.error(`run ${match[1]} failed:`, e);
       return json(res, 500, { error: "run failed" });
+    } finally {
+      active--;
     }
   });
 }

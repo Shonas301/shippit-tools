@@ -1,6 +1,5 @@
 import { html, raw } from "hono/html";
 import type { HtmlEscapedString } from "hono/utils/html";
-import { renderClientScript } from "./client";
 import { MAX_INPUT, type RunResult, type Tool } from "./tools";
 
 // palette from shippit.live's landing page (geometric type, jade jewel)
@@ -48,7 +47,7 @@ button:disabled{opacity:.5;cursor:progress}
 [hidden]{display:none!important}
 `;
 
-function layout(origin: string, title: string, body: HtmlEscapedString | Promise<HtmlEscapedString>, script = "") {
+function layout(origin: string, title: string, body: HtmlEscapedString | Promise<HtmlEscapedString>, client = false) {
   return html`<!doctype html>
 <html lang="en">
   <head>
@@ -64,7 +63,7 @@ function layout(origin: string, title: string, body: HtmlEscapedString | Promise
   <body>
     <shippit-chrome><a href="${origin}">← shippit.live</a></shippit-chrome>
     <main>${body}</main>
-    ${script ? html`<script type="module">${raw(script)}</script>` : ""}
+    ${client ? html`<script type="module" src="/client.js"></script>` : ""}
   </body>
 </html>`;
 }
@@ -133,7 +132,7 @@ export function renderTool(origin: string, tool: Tool, view: ToolView = {}) {
           ${mermaid ? html`<div class="diagram" id="diagram" hidden></div>` : ""}
         </section>
       </div>`,
-    renderClientScript(),
+    true,
   );
 }
 

@@ -1,6 +1,8 @@
 import { Hono } from "hono";
+import { renderClientScript } from "./client";
 import { describeResult, renderMenu, renderNotFound, renderTool } from "./page";
-import { findTool, MAX_INPUT, TOOLS, type Run } from "./tools";
+import { isCrossSite, securityHeaders } from "./security";
+import { findTool, MAX_INPUT, RunnerBusy, TOOLS, type Run } from "./tools";
 
 export interface Env {
   SHIPPIT_ORIGIN: string;
@@ -13,11 +15,25 @@ export function siteOrigin(env: Env): string {
 }
 
 const tooBig = `input over ${MAX_INPUT / 1024} kb`;
+const crossSite = "cross-site post refused";
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+// what a visitor sees when a run doesn't come back
+function failure(err: unknown) {
+  return err instanceof RunnerBusy
+    ? { status: 503 as const, error: "the runner is busy, try again in a moment" }
+    : { status: 502 as const, error: "the runner failed, try again in a moment" };
+}
 
 // run comes in from outside so tests don't need a container
 export function createApp(run: (env: Env) => Run) {
   const app = new Hono<{ Bindings: Env }>();
+
+  app.use(async (c, next) => {
+    for (const [name, value] of Object.entries(securityHeaders(siteOrigin(c.env)))) c.header(name, value);
+    if (isCrossSite(c.req.raw)) return c.req.path.startsWith("/api/") ? c.json({ error: crossSite }, 403) : c.text(crossSite, 403);
+    await next();
+  });
 
   app.get("/", (c) => c.html(renderMenu(siteOrigin(c.env), TOOLS)));
 
@@ -29,6 +45,11 @@ export function createApp(run: (env: Env) => Run) {
     const result = await run(c.env)(tool, input);
     return c.json(describeResult(result));
   });
+
+  // its own file so the csp needs no inline script
+  app.get("/client.js", (c) =>
+    c.body(renderClientScript(), 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" }),
+  );
 
   app.get("/:tool", (c) => {
     const origin = siteOrigin(c.env);
@@ -48,13 +69,16 @@ export function createApp(run: (env: Env) => Run) {
       return c.html(renderTool(origin, tool, { input, result: await run(c.env)(tool, input) }));
     } catch (err) {
       console.error(`run ${tool.name} failed:`, err);
-      return c.html(renderTool(origin, tool, { input, error: "the runner failed, try again in a moment" }), 502);
+      const { status, error } = failure(err);
+      return c.html(renderTool(origin, tool, { input, error }), status);
     }
   });
 
   app.onError((err, c) => {
     console.error(`${c.req.method} ${c.req.path} failed:`, err);
-    return c.req.path.startsWith("/api/") ? c.json({ error: "the runner failed, try again in a moment" }, 502) : c.text("internal error", 500);
+    if (!c.req.path.startsWith("/api/")) return c.text("internal error", 500);
+    const { status, error } = failure(err);
+    return c.json({ error }, status);
   });
 
   return app;

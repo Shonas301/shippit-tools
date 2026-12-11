@@ -1,6 +1,11 @@
 // browser code is a string, not a .toString()'d function: wrangler's keep_names
 // injects __name() calls into Function.toString() output. no backticks inside
-export const MERMAID_SRC = "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs";
+// the single-file build, not the esm one: import() takes no integrity and the esm entry pulls unpinned chunks.
+// to bump: change the version, then `pnpm check:sri` prints the new hash
+export const MERMAID = {
+  src: "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js",
+  integrity: "sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO",
+};
 
 const SCRIPT = String.raw`
 const form = document.querySelector("form[data-tool]");
@@ -12,7 +17,7 @@ const run = form.querySelector("button[type=submit]");
 const copy = document.querySelector("[data-copy]");
 const views = [...document.querySelectorAll("[data-view]")];
 const tool = form.dataset.tool;
-let mermaid;
+let mermaidLoad;
 let renders = 0;
 
 function say(text, error) {
@@ -27,9 +32,25 @@ function show(view) {
   if (diagram) diagram.hidden = view !== "diagram";
 }
 
-async function loadMermaid() {
-  if (mermaid) return mermaid;
-  mermaid = (await import("__MERMAID_SRC__")).default;
+// a script tag so the browser checks the hash. a failed load clears the promise so the next run retries
+function loadMermaid() {
+  if (!mermaidLoad) mermaidLoad = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "__MERMAID_SRC__";
+    script.integrity = "__MERMAID_INTEGRITY__";
+    script.crossOrigin = "anonymous";
+    script.onload = () => (window.mermaid ? resolve(init(window.mermaid)) : reject(new Error("mermaid loaded but set no window.mermaid")));
+    script.onerror = () => {
+      mermaidLoad = undefined;
+      script.remove();
+      reject(new Error("mermaid failed to load: network, or the integrity hash did not match"));
+    };
+    document.head.append(script);
+  });
+  return mermaidLoad;
+}
+
+function init(mermaid) {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
@@ -78,6 +99,8 @@ async function submit() {
   say("running...");
   try {
     const res = await fetch("/api/run/" + tool, { method: "POST", body: input.value });
+    // the runner answered. the wake-up hint must not land on top of the result while mermaid loads
+    clearTimeout(slow);
     const body = await res.json().catch(() => ({ error: "bad response (" + res.status + ")" }));
     if (!res.ok) throw new Error(body.error || "failed (" + res.status + ")");
     output.textContent = body.text;
@@ -125,5 +148,5 @@ if (output.textContent) {
 `;
 
 export function renderClientScript(): string {
-  return SCRIPT.replace("__MERMAID_SRC__", () => MERMAID_SRC);
+  return SCRIPT.replace("__MERMAID_SRC__", () => MERMAID.src).replace("__MERMAID_INTEGRITY__", () => MERMAID.integrity);
 }

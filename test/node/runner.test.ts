@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRunnerServer, RUNNERS, run, type Limits } from "../../container/runner";
 
 const sh = (script: string) => ({ bin: "/bin/sh", args: ["-c", script] });
-const tight: Limits = { maxInput: 64, maxOutput: 1024, timeoutMs: 300 };
+const tight: Limits = { maxInput: 64, maxOutput: 1024, timeoutMs: 300, maxRuns: 1 };
 
 describe("run", () => {
   it("pipes input through stdin and returns stdout", async () => {
@@ -43,7 +43,10 @@ describe("runner server", () => {
   let base: string;
 
   beforeAll(async () => {
-    server = createRunnerServer({ echo: { bin: "/bin/cat", args: [] }, gone: { bin: "/nope/missing", args: [] } }, tight);
+    server = createRunnerServer(
+      { echo: { bin: "/bin/cat", args: [] }, gone: { bin: "/nope/missing", args: [] }, slow: sh("cat >/dev/null; sleep 0.2") },
+      tight,
+    );
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
@@ -76,6 +79,21 @@ describe("runner server", () => {
 
   it("500s when the tool can't start", async () => {
     expect((await fetch(`${base}/run/gone`, { method: "POST", body: "" })).status).toBe(500);
+  });
+
+  it("429s past maxRuns, then frees the slot when the run ends", async () => {
+    const first = fetch(`${base}/run/slow`, { method: "POST", body: "" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const busy = await fetch(`${base}/run/echo`, { method: "POST", body: "hi" });
+    expect(busy.status).toBe(429);
+    expect(busy.headers.get("retry-after")).toBe("1");
+    expect((await first).status).toBe(200);
+    expect((await fetch(`${base}/run/echo`, { method: "POST", body: "hi" })).status).toBe(200);
+  });
+
+  it("frees the slot when a run fails", async () => {
+    expect((await fetch(`${base}/run/gone`, { method: "POST", body: "" })).status).toBe(500);
+    expect((await fetch(`${base}/run/echo`, { method: "POST", body: "hi" })).status).toBe(200);
   });
 });
 

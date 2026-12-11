@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import { MERMAID } from "../src/client";
 import { describeResult } from "../src/page";
-import { MAX_INPUT, TOOLS, type Run, type RunResult } from "../src/tools";
+import { MAX_INPUT, RunnerBusy, TOOLS, type Run, type RunResult } from "../src/tools";
 
 const env = { SHIPPIT_ORIGIN: "http://localhost:8787" };
 const ok = (stdout: string): RunResult => ({ code: 0, stdout, stderr: "" });
@@ -103,6 +104,109 @@ describe("api", () => {
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: "the runner failed, try again in a moment" });
     spy.mockRestore();
+  });
+});
+
+describe("runner busy", () => {
+  const busy = appWith(async () => {
+    throw new RunnerBusy("busy");
+  });
+
+  it("503s the api with a busy message, not a failure", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await busy.request("/api/run/ddl-to-erd", { method: "POST", body: "x" }, env);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "the runner is busy, try again in a moment" });
+    spy.mockRestore();
+  });
+
+  it("503s the no-js path the same way", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await busy.request("/ddl-to-erd", { method: "POST", body: new URLSearchParams({ input: "x" }) }, env);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toContain("the runner is busy");
+    spy.mockRestore();
+  });
+});
+
+describe("cross-site posts", () => {
+  const post = (path: string, headers: Record<string, string>, body: BodyInit = "x") =>
+    app.request(path, { method: "POST", body, headers }, env);
+  const form = () => new URLSearchParams({ input: "x" });
+
+  it("refuses a form post another site's page sent", async () => {
+    echo.mockClear();
+    const res = await post("/ddl-to-erd", { "sec-fetch-site": "cross-site" }, form());
+    expect(res.status).toBe(403);
+    expect(echo).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sibling subdomain too: same-site is not same-origin", async () => {
+    expect((await post("/api/run/ddl-to-erd", { "sec-fetch-site": "same-site" })).status).toBe(403);
+  });
+
+  it("falls back to origin when sec-fetch-site is missing", async () => {
+    echo.mockClear();
+    const res = await post("/api/run/ddl-to-erd", { origin: "https://evil.example" });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "cross-site post refused" });
+    expect(echo).not.toHaveBeenCalled();
+  });
+
+  it("lets the page's own posts through", async () => {
+    expect((await post("/api/run/ddl-to-erd", { "sec-fetch-site": "same-origin" })).status).toBe(200);
+    expect((await post("/ddl-to-erd", { origin: "http://localhost" }, form())).status).toBe(200);
+  });
+
+  it("lets clients that send neither header through: curl can't ride a visitor's browser", async () => {
+    expect((await post("/api/run/ddl-to-erd", {})).status).toBe(200);
+  });
+
+  it("leaves gets alone", async () => {
+    expect((await app.request("/ddl-to-erd", { headers: { "sec-fetch-site": "cross-site" } }, env)).status).toBe(200);
+  });
+});
+
+describe("security headers", () => {
+  const csp = async (path: string, init: RequestInit = {}) => (await app.request(path, init, env)).headers.get("content-security-policy") ?? "";
+  const directive = (policy: string, name: string) => policy.split("; ").find((d) => d.startsWith(`${name} `));
+
+  it("forbids framing on every response, json included", async () => {
+    for (const policy of [await csp("/"), await csp("/ddl-to-erd"), await csp("/nope"), await csp("/api/run/ddl-to-erd", { method: "POST", body: "x" })]) {
+      expect(directive(policy, "frame-ancestors")).toBe("frame-ancestors 'none'");
+    }
+    const res = await app.request("/", {}, env);
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("allows exactly our script, the chrome and pinned mermaid", async () => {
+    expect(directive(await csp("/ddl-to-erd"), "script-src")).toBe(`script-src 'self' http://localhost:8787/chrome.js ${MERMAID.src}`);
+  });
+
+  it("has no inline script on the page to allow", async () => {
+    const page = await (await app.request("/ddl-to-erd", {}, env)).text();
+    const scripts = page.match(/<script[^>]*>/g) ?? [];
+    expect(scripts).toEqual([`<script src="http://localhost:8787/chrome.js" defer>`, `<script type="module" src="/client.js">`]);
+    expect(page).not.toMatch(/<script[^>]*>[^<]/);
+  });
+});
+
+describe("client script", () => {
+  it("is served as javascript", async () => {
+    const res = await app.request("/client.js", {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    // revalidated every load, so a deploy never pairs new html with an old script
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("loads mermaid through a tag carrying its integrity hash", async () => {
+    const js = await (await app.request("/client.js", {}, env)).text();
+    expect(js).toContain(`script.src = "${MERMAID.src}";`);
+    expect(js).toContain(`script.integrity = "${MERMAID.integrity}";`);
+    expect(js).toContain(`script.crossOrigin = "anonymous";`);
+    expect(js).not.toMatch(/__MERMAID_\w+__|import\(/);
   });
 });
 

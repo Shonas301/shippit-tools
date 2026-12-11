@@ -48,3 +48,6 @@ export interface RunResult {
 }
 
 export type Run = (tool: Tool, input: string) => Promise<RunResult>;
+
+// the runner is at its concurrency cap. a moment later it won't be
+export class RunnerBusy extends Error {}
