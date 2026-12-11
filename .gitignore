@@ -1,0 +1,44 @@
+# deps
+node_modules/
+.pnpm-store/
+
+# cloudflare
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# build + test output
+dist/
+coverage/
+*.tsbuildinfo
+.eslintcache
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# python workers (pywrangler projects)
+__pycache__/
+*.pyc
+.venv/
+python_modules/
+
+# tooling artifacts
+.playwright-mcp/
+
+# os + editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# tool sources copied in for the image build (pnpm vendor)
+container/vendor/

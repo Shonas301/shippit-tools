@@ -1,0 +1,30 @@
+name = "shippit-tools"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+
+# prod origin for the chrome tags. `pnpm dev` overrides it with --var
+[vars]
+SHIPPIT_ORIGIN = "https://shippit.live"
+
+[[routes]]
+pattern = "tools.shippit.live"
+custom_domain = true
+
+# the binaries live in a container. `pnpm vendor` copies their sources into the build context
+[[containers]]
+class_name = "ToolRunner"
+image = "./container/Dockerfile"
+image_build_context = "./container"
+instance_type = "lite"
+max_instances = 2
+
+[[durable_objects.bindings]]
+name = "RUNNER"
+class_name = "ToolRunner"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ToolRunner"]
+
+[observability]
+enabled = true

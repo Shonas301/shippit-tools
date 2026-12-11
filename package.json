@@ -1,0 +1,30 @@
+{
+  "name": "shippit-tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/vendor.mjs && wrangler dev",
+    "deploy": "node scripts/vendor.mjs && wrangler deploy",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint src/ test/ container/ scripts/",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "vendor": "node scripts/vendor.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "^0.3.7",
+    "hono": "^4.13.24"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.8.71",
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@types/node": "^26.6.12",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7",
+    "wrangler": "4.172.1"
+  }
+}
