@@ -9,7 +9,8 @@ const CSS = `
 :root{--canvas:#070b14;--gold:#d4af37;--dim:color-mix(in srgb,var(--gold) 30%,var(--canvas));--jewel:#2fb38a;--ink:#e9e4d4;
 --font-display:'Josefin Sans',system-ui,sans-serif;--font-text:'Jost',system-ui,sans-serif;--font-mono:ui-monospace,'SF Mono',Menlo,monospace;color-scheme:dark}
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--canvas);color:var(--ink);font:15px/1.5 var(--font-text)}
+html,body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.5 var(--font-text)}
+body{min-height:100vh;min-height:100dvh}
 a{color:var(--gold)}a:hover{color:var(--jewel)}
 main{max-width:84rem;margin:0 auto;padding:2rem 1.5rem 3rem}
 h1,h2{font-family:var(--font-display);font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);margin:0}

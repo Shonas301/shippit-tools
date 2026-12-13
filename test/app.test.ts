@@ -29,6 +29,12 @@ describe("menu", () => {
   });
 
   it("500s loudly without SHIPPIT_ORIGIN", async () => {
+  // body paints the canvas itself, so a browser that overrides the root background still gets blue to the bottom
+  it("makes the body fill the viewport", async () => {
+    const page = await (await app.request("/", {}, env)).text();
+    expect(page).toContain("body{min-height:100vh;min-height:100dvh}");
+  });
+
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await app.request("/", {}, { SHIPPIT_ORIGIN: "" })).status).toBe(500);
     expect(spy).toHaveBeenCalled();
