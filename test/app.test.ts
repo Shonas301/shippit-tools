@@ -379,6 +379,12 @@ describe("security headers", () => {
     }
   });
 
+  it("turns off device apis on every response", async () => {
+    for (const res of [await app.request("/", {}, env), await app.request("/nope", {}, env), await app.request("/api/run/ddl-to-erd", { method: "POST", body: "x" }, env)]) {
+      expect(res.headers.get("permissions-policy")).toBe("camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+    }
+  });
+
   // the csp needs the origin, the rest don't
   it("keeps the static headers on the 500 a missing SHIPPIT_ORIGIN causes", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
