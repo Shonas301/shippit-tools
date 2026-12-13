@@ -9,7 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 // tool name -> git repo + ref. dir is relative to this repo
 export const SOURCES = {
-  "ddl-to-erd": { dir: "../../../friends/ddl-to-erd", ref: "HEAD" },
+  "ddl-to-erd": { dir: "../../../friends/ddl-to-erd", ref: "dd37a503b1e3a0f5328b2a3f4412f911f4c52fd7" },
 };
 
 export function vendor(name, { dir, ref }) {

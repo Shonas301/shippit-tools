@@ -18,10 +18,13 @@ export interface Limits {
   timeoutMs: number;
   // runs at once. each ghc binary caps its own heap, see the Dockerfile
   maxRuns: number;
+  // headers + body. node's default is 300 s, long enough for a stalled body to hold a slot
+  requestTimeoutMs: number;
 }
 
-// lite is 256 mib: node + 2 runs at -M64m fits, a third might not
-export const LIMITS: Limits = { maxInput: 256 * 1024, maxOutput: 1024 * 1024, timeoutMs: 5000, maxRuns: 2 };
+// one run at a time: lite's 1/16 vcpu is shared, so two big runs each get half and both outrun the timeout.
+// memory isn't the limit then (node + 1 run at -M64m in 256 mib)
+export const LIMITS: Limits = { maxInput: 64 * 1024, maxOutput: 1024 * 1024, timeoutMs: 5000, maxRuns: 1, requestTimeoutMs: 10_000 };
 
 export interface RunResult {
   code: number | null;
@@ -31,10 +34,10 @@ export interface RunResult {
   killed?: "timeout" | "output";
 }
 
-// no shell: input goes in on stdin, never on the command line
+// no shell: input goes in on stdin, never on the command line. no env either: a GHCRTS would reach the ghc runtime
 export function run(runner: Runner, input: string, limits: Limits = LIMITS): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(runner.bin, runner.args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(runner.bin, runner.args, { stdio: ["pipe", "pipe", "pipe"], env: {} });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let size = 0;
@@ -98,7 +101,13 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
 
 export function createRunnerServer(runners: Record<string, Runner> = RUNNERS, limits: Limits = LIMITS): Server {
   let active = 0;
-  return createServer(async (req, res) => {
+  const timeouts = {
+    requestTimeout: limits.requestTimeoutMs,
+    headersTimeout: limits.requestTimeoutMs,
+    // how often node looks for expired requests. its 30 s default would stretch the timeout
+    connectionsCheckingInterval: Math.min(1000, limits.requestTimeoutMs),
+  };
+  return createServer(timeouts, async (req, res) => {
     const url = new URL(req.url ?? "/", "http://runner");
     if (req.method === "GET" && url.pathname === "/healthz") return json(res, 200, { ok: true });
 

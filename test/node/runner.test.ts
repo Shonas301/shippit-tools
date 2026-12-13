@@ -1,10 +1,10 @@
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRunnerServer, RUNNERS, run, type Limits } from "../../container/runner";
 
 const sh = (script: string) => ({ bin: "/bin/sh", args: ["-c", script] });
-const tight: Limits = { maxInput: 64, maxOutput: 1024, timeoutMs: 300, maxRuns: 1 };
+const tight: Limits = { maxInput: 64, maxOutput: 1024, timeoutMs: 300, maxRuns: 1, requestTimeoutMs: 300 };
 
 describe("run", () => {
   it("pipes input through stdin and returns stdout", async () => {
@@ -31,6 +31,17 @@ describe("run", () => {
     const result = await run(sh("yes"), "", tight);
     expect(result.killed).toBe("output");
     expect(result.stdout.length).toBeLessThanOrEqual(tight.maxOutput);
+  });
+
+  // a set GHCRTS changes the ghc runtime's flags, -M64m included. the tool gets nothing of ours
+  it("hands the tool an empty environment", async () => {
+    process.env.GHCRTS = "-M1g";
+    try {
+      const result = await run({ bin: "/usr/bin/env", args: [] }, "");
+      expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
+    } finally {
+      delete process.env.GHCRTS;
+    }
   });
 
   it("rejects when the binary is missing", async () => {
@@ -88,6 +99,22 @@ describe("runner server", () => {
     expect(busy.status).toBe(429);
     expect(busy.headers.get("retry-after")).toBe("1");
     expect((await first).status).toBe(200);
+    expect((await fetch(`${base}/run/echo`, { method: "POST", body: "hi" })).status).toBe(200);
+  });
+
+  // a client that sends headers and half a body would otherwise hold the only slot for node's default 300 s
+  it("cuts off a stalled body and frees its slot", async () => {
+    const { port } = server.address() as AddressInfo;
+    const started = Date.now();
+    const socket = connect(port, "127.0.0.1");
+    socket.write("POST /run/echo HTTP/1.1\r\nhost: runner\r\ncontent-length: 50\r\n\r\nhalf");
+    const reply = await new Promise<string>((resolve) => {
+      let got = "";
+      socket.on("data", (d) => (got += d));
+      socket.on("close", () => resolve(got));
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(reply).toMatch(/^HTTP\/1\.1 408/);
     expect((await fetch(`${base}/run/echo`, { method: "POST", body: "hi" })).status).toBe(200);
   });
 

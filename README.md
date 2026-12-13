@@ -3,8 +3,9 @@
 tools.shippit.live: a menu of small tools, each a binary run in a container.
 
 - `src/` hono worker. `/` is the menu, `/<tool>` has input on the left and output on the right, `POST /api/run/<tool>` runs one. a plain form post works without js
-- `container/` one linux image holding every tool's binary behind `runner.ts`, a node http shim: `POST /run/<tool>`, body on stdin, no shell, 5 s timeout, 256 kb in, 1 mb out, 2 runs at once (429 past that, the worker says busy). no internet (`enableInternet = false`). ghc binaries link `-with-rtsopts=-M64m`, sized so 2 runs + node fit a 256 mib `lite` instance
-- `src/security.ts` csp (no inline script, `frame-ancestors 'none'`) on every response, and cross-site posts refused by `sec-fetch-site` then `origin`. curl, which sends neither, is let through
+- `container/` one linux image holding every tool's binary behind `runner.ts`, a node http shim: `POST /run/<tool>`, body on stdin, no shell, empty env, 5 s timeout, 64 kb in, 1 mb out, 10 s to send the request, 1 run at a time (429 past that, the worker says busy). no internet (`enableInternet = false`). ghc binaries link `-with-rtsopts=-M64m`, sized so a run + node fit a 256 mib `lite` instance
+- `src/security.ts` csp (no inline script, `frame-ancestors 'none'`) and hsts on every response, and cross-site posts refused by `sec-fetch-site` then `origin`. curl, which sends neither, is let through
+- runs are rate limited per ip (`RUN_LIMIT`, 10 a minute) and size-capped before the body is read. empty input never reaches the container
 - mermaid is the single-file build from jsdelivr with an sri hash. after bumping its version, `pnpm check:sri` prints the new hash
 - the worker reaches the container through a durable object (`ToolRunner`, `@cloudflare/containers`). it sleeps after 5 minutes idle; the first run after that takes a few seconds
 

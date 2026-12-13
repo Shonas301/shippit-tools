@@ -20,15 +20,14 @@ export function contentSecurityPolicy(origin: string): string {
   ].join("; ");
 }
 
-export function securityHeaders(origin: string): Record<string, string> {
-  return {
-    "content-security-policy": contentSecurityPolicy(origin),
-    // frame-ancestors for browsers that predate it
-    "x-frame-options": "DENY",
-    "x-content-type-options": "nosniff",
-    "referrer-policy": "strict-origin-when-cross-origin",
-  };
-}
+// everything but the csp, which needs the origin. no origin still gets these
+export const securityHeaders: Record<string, string> = {
+  // frame-ancestors for browsers that predate it
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+};
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -41,4 +40,20 @@ export function isCrossSite(req: Request): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return false;
   return origin !== new URL(req.url).origin;
+}
+
+// the https url to send a plain-http request to, or null. only on the apex or one of its subdomains
+// under an https origin, so local dev and anything not addressed to us pass through. same in every worker
+export function httpsUpgrade(requestUrl: string, origin: string): string | null {
+  const url = new URL(requestUrl);
+  const site = new URL(origin);
+  // trailing dots name the same host
+  const host = url.hostname.replace(/\.+$/, "");
+  const ours = host === site.hostname || host.endsWith(`.${site.hostname}`);
+  if (url.protocol !== "http:" || site.protocol !== "https:" || !ours) return null;
+  url.protocol = "https:";
+  url.hostname = host;
+  // a stray port can't carry tls
+  url.port = "";
+  return url.toString();
 }

@@ -13,8 +13,9 @@ RUN printf 'executable-static: True\npackage ddl-to-erd\n  ghc-options: -with-rt
  && printf 'create table t (id int);\n' | /ddl-to-erd | grep -q 'int id' \
  && /ddl-to-erd +RTS --info -RTS | grep -q '"-M64m"'
 
-# runner: node strips the types off runner.ts, no build step
-FROM node:24-alpine
+# runner: node strips the types off runner.ts, no build step.
+# node:24-alpine, pinned to its multi-arch index (linux/amd64 included). bump: docker buildx imagetools inspect node:24-alpine
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 COPY --from=ddl-to-erd /ddl-to-erd /usr/local/bin/ddl-to-erd
 WORKDIR /app
 COPY runner.ts .

@@ -9,7 +9,7 @@ export interface Tool {
 }
 
 // same cap as the runner's. checked here first so a big paste never reaches the container
-export const MAX_INPUT = 256 * 1024;
+export const MAX_INPUT = 64 * 1024;
 
 export const TOOLS: Tool[] = [
   {
@@ -51,3 +51,24 @@ export type Run = (tool: Tool, input: string) => Promise<RunResult>;
 
 // the runner is at its concurrency cap. a moment later it won't be
 export class RunnerBusy extends Error {}
+
+// the containers lib's own 503: no instance up yet, or one still provisioning
+export class RunnerStarting extends Error {}
+
+// a durable object stub, or a fake in tests
+export interface RunnerStub {
+  fetch(req: Request): Promise<Response>;
+}
+
+// past the runner's own 5 s timeout plus a cold start. a hung container mustn't hold the worker
+export const RUNNER_TIMEOUT_MS = 15_000;
+
+export async function callRunner(runner: RunnerStub, tool: Tool, input: string, timeoutMs = RUNNER_TIMEOUT_MS): Promise<RunResult> {
+  const res = await runner.fetch(
+    new Request(`http://runner/run/${tool.name}`, { method: "POST", body: input, signal: AbortSignal.timeout(timeoutMs) }),
+  );
+  if (res.status === 429) throw new RunnerBusy(await res.text());
+  if (res.status === 503) throw new RunnerStarting(await res.text());
+  if (!res.ok) throw new Error(`runner answered ${res.status}: ${await res.text()}`);
+  return (await res.json()) as RunResult;
+}
