@@ -13,7 +13,7 @@ tools.shippit.live: a menu of small tools, each a binary run in a container.
 
 1. `src/tools.ts`: menu entry (title, summary, example input, `text` or `mermaid` output)
 2. `container/runner.ts`: name -> binary path and args
-3. `scripts/vendor.mjs`: where its source lives (a git repo + ref; only committed code ships)
+3. `scripts/vendor.mjs`: where its source lives (a public git url + full commit sha, fetched at build time, so push the commit first)
 4. `container/Dockerfile`: a build stage, then copy the binary to the path from step 2
 
 `test/node/wiring.test.ts` fails until all four agree.
